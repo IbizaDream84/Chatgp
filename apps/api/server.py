@@ -23,6 +23,8 @@ def index():
     html=html.replace("$('#matrix').querySelectorAll('button:not(:disabled)').forEach(b=>b.onclick=()=>{hand=b.dataset.hand;combo=null;renderMatrix();});", """$('#matrix').querySelectorAll('button').forEach(b=>b.onclick=()=>{
       const chosen=b.dataset.hand;
       if(entries().some(([,x])=>x.hand===chosen)){hand=chosen;combo=null;renderMatrix();return;}
+      if(busy)return;
+      if(node().kind!=='decision'){alert('Selecciona un nodo de decisión.');return;}
       hand=chosen;combo=null;
       const cfg=JSON.parse(JSON.stringify(sol().config));
       const key=node().actor==='IP'?'ip_range':'oop_range';
@@ -31,12 +33,19 @@ def index():
       if(node().board.length!==cfg.board.length){cfg.board=[...node().board];cfg.pot_bb=node().pot_bb;cfg.stack_bb=Math.min(...node().invested_bb.map(x=>sol().config.stack_bb-x));if(cfg.runout_deck)cfg.runout_deck=cfg.runout_deck.filter(c=>!cfg.board.includes(c));}
       $('#config').value=JSON.stringify(cfg,null,2);
       $('#config').closest('details').open=true;
-      $('#status').textContent='Mano '+chosen+' seleccionada. Pulsa Calcular para resolver el rango personalizado desde el inicio de la calle.';
+      $('#iterations').value=100;
+      $('#hand').textContent=chosen;
+      $('#detail').textContent='Calculando '+chosen+' con CFR…';
       $('#config').closest('details').scrollIntoView({block:'center',behavior:'smooth'});
+      $('#solve').click();
     });""")
     html=html.replace("Gris: combo fuera del rango o sin peso al llegar al nodo.", "Gris: pulsa para preparar un cálculo personalizado con esa mano. Se reinicia el árbol en la calle seleccionada.")
     html=html.replace(".cell.empty{background:#202b39;color:#738095;cursor:default}", ".cell.empty{background:#202b39;color:#aab8ca;cursor:pointer}")
-    return HTMLResponse(html)
+    html=html.replace("Gris: pulsa para preparar un cálculo personalizado con esa mano. Se reinicia el árbol en la calle seleccionada.", "Gris: pulsa para calcular esa mano automáticamente. Se usa un rango propio de una sola clase, no el rango original completo.")
+    html=html.replace("GTO POKER LAB / 0.3", "GTO POKER LAB / 0.4")
+    html=html.replace(".toolbar>label{display:grid;gap:4px;flex:1;min-width:130px}", ".toolbar>label{display:grid;gap:4px;flex:1;min-width:130px;max-width:100%}.toolbar select{width:100%;min-width:0}")
+    html=html.replace("$('#status').textContent='Solución calculada y cargada.';", "$('#status').textContent='Solución calculada y cargada.';$('#matrix').scrollIntoView({block:'start',behavior:'smooth'});")
+    return HTMLResponse(html,headers={'Cache-Control':'no-store'})
 @app.get('/manos.html')
 def notes():return FileResponse(ROOT/'manos.html')
 @app.get('/api/health')
