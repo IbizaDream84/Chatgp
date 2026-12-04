@@ -7,13 +7,33 @@ from typing import Literal
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'workers/solver/tree'))
 from engine import solve
-app=FastAPI(title='GTO Poker Lab',version='0.3.0')
+app=FastAPI(title='Ibiza GTO Lab',version='0.5.0')
+checks={}
+@app.on_event('startup')
+def verify_solver():
+    import math
+    for street,board in [('river',['Jh','7c','2s','9d','4h']),('turn',['Jh','7c','2s','9d']),('flop',['Jh','7c','2s'])]:
+        cfg={'name':'startup test','board':board,'pot_bb':6.5,'stack_bb':20,'oop_range':{'AsKd':1,'QcQd':1},'ip_range':{'AhKh':1,'TcTd':1},'streets':{x:{'bet':[.5],'raise':[],'max_raises':0} for x in ['flop','turn','river']}}
+        if len(board)<5:cfg['runout_deck']=['4h','6s','8c']
+        result=solve(cfg,8,'cfr+')
+        assert result['nodes'][0]['actor']=='OOP'
+        assert math.isfinite(result['source']['exploitability_bb'])
+        assert abs(sum(result['source']['root_ev_bb'])-6.5)<1e-8
+        for node in result['nodes']:
+            for combo in node.get('combos',{}).values():
+                assert abs(sum(combo['frequency'])-1)<1e-7
+                assert all(math.isfinite(x) for x in combo['ev_bb'])
+        checks[street]={'ok':True,'nodes':len(result['nodes'])}
+        print('CFR SELFTEST '+street+' OK: '+str(len(result['nodes']))+' nodes',flush=True)
 lock=threading.Lock()
 class Request(BaseModel):
     config:dict
     iterations:int=Field(default=500,ge=1,le=3000)
     algorithm:Literal['cfr','cfr+']='cfr+'
 @app.api_route('/',methods=['GET','HEAD'])
+@app.get('/analyzer.html')
+def analyzer():
+    return HTMLResponse((ROOT/'analyzer.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store'})
 @app.get('/index.html')
 def index():
     html=(ROOT/'index.html').read_text(encoding='utf-8')
@@ -45,11 +65,16 @@ def index():
     html=html.replace("GTO POKER LAB / 0.3", "GTO POKER LAB / 0.4")
     html=html.replace(".toolbar>label{display:grid;gap:4px;flex:1;min-width:130px}", ".toolbar>label{display:grid;gap:4px;flex:1;min-width:130px;max-width:100%}.toolbar select{width:100%;min-width:0}")
     html=html.replace("$('#status').textContent='Solución calculada y cargada.';", "$('#status').textContent='Solución calculada y cargada.';$('#matrix').scrollIntoView({block:'start',behavior:'smooth'});")
+    html=html.replace('<div id="root"></div>','<a href="/" style="display:block;padding:12px;color:#65dfb6">← Analizador de manos</a><div id="root"></div>')
+    html=html.replace('selectScenario(0);return', 'selectScenario(0);if(new URLSearchParams(location.search).get("mode")==="train"){$("#mode").value="train";mode="train";render();}return')
     return HTMLResponse(html,headers={'Cache-Control':'no-store'})
 @app.get('/manos.html')
-def notes():return FileResponse(ROOT/'manos.html')
+def notes():
+    html=(ROOT/'manos.html').read_text(encoding='utf-8').replace('← Visor CFR+ y entrenador','← Visor CFR+ y entrenador').replace('<header>','<header><p><a href="/">← Analizador de manos</a></p>')
+    html=html.replace('renderSaved();renderNotes();','renderSaved();renderNotes();if(new URLSearchParams(location.search).get("tab")==="players")$("showNotes").click();')
+    return HTMLResponse(html,headers={'Cache-Control':'no-store'})
 @app.get('/api/health')
-def health():return {'status':'ok','version':'0.3.0','algorithms':['cfr','cfr+']}
+def health():return {'status':'ok','version':'0.5.0','algorithms':['cfr','cfr+'],'selftests':checks}
 @app.post('/api/solve')
 def calculate(req:Request):
     try:
