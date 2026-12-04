@@ -13,12 +13,29 @@ class Request(BaseModel):
     config:dict
     iterations:int=Field(default=500,ge=1,le=3000)
     algorithm:Literal['cfr','cfr+']='cfr+'
-@app.get('/')
+@app.api_route('/',methods=['GET','HEAD'])
 @app.get('/index.html')
 def index():
     html=(ROOT/'index.html').read_text(encoding='utf-8')
     html=html.replace('location.protocol!=="file:" && (location.hostname==="localhost"||location.hostname==="127.0.0.1")','true')
     html=html.replace('servidor local','servidor Render')
+    html=html.replace("${a?'':'disabled'}", "")
+    html=html.replace("$('#matrix').querySelectorAll('button:not(:disabled)').forEach(b=>b.onclick=()=>{hand=b.dataset.hand;combo=null;renderMatrix();});", """$('#matrix').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+      const chosen=b.dataset.hand;
+      if(entries().some(([,x])=>x.hand===chosen)){hand=chosen;combo=null;renderMatrix();return;}
+      hand=chosen;combo=null;
+      const cfg=JSON.parse(JSON.stringify(sol().config));
+      const key=node().actor==='IP'?'ip_range':'oop_range';
+      cfg[key]={[chosen]:1};
+      cfg.name='Personalizado · '+chosen+' · '+(key==='ip_range'?'IP':'OOP');
+      if(node().board.length!==cfg.board.length){cfg.board=[...node().board];cfg.pot_bb=node().pot_bb;cfg.stack_bb=Math.min(...node().invested_bb.map(x=>sol().config.stack_bb-x));if(cfg.runout_deck)cfg.runout_deck=cfg.runout_deck.filter(c=>!cfg.board.includes(c));}
+      $('#config').value=JSON.stringify(cfg,null,2);
+      $('#config').closest('details').open=true;
+      $('#status').textContent='Mano '+chosen+' seleccionada. Pulsa Calcular para resolver el rango personalizado desde el inicio de la calle.';
+      $('#config').closest('details').scrollIntoView({block:'center',behavior:'smooth'});
+    });""")
+    html=html.replace("Gris: combo fuera del rango o sin peso al llegar al nodo.", "Gris: pulsa para preparar un cálculo personalizado con esa mano. Se reinicia el árbol en la calle seleccionada.")
+    html=html.replace(".cell.empty{background:#202b39;color:#738095;cursor:default}", ".cell.empty{background:#202b39;color:#aab8ca;cursor:pointer}")
     return HTMLResponse(html)
 @app.get('/manos.html')
 def notes():return FileResponse(ROOT/'manos.html')
