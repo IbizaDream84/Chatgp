@@ -7,11 +7,15 @@ from typing import Literal
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'workers/solver/tree'))
 from engine import solve
-app=FastAPI(title='Ibiza GTO Lab',version='0.5.0')
+from preflop import solve_preflop, selftest as preflop_selftest
+app=FastAPI(title='Ibiza GTO Lab',version='0.7.0')
 checks={}
 @app.on_event('startup')
 def verify_solver():
     import math
+    preflop_selftest()
+    checks['preflop']={'ok':True,'model':'push/fold'}
+    print('PREFLOP SELFTEST OK',flush=True)
     for street,board in [('river',['Jh','7c','2s','9d','4h']),('turn',['Jh','7c','2s','9d']),('flop',['Jh','7c','2s'])]:
         cfg={'name':'startup test','board':board,'pot_bb':6.5,'stack_bb':20,'oop_range':{'AsKd':1,'QcQd':1},'ip_range':{'AhKh':1,'TcTd':1},'streets':{x:{'bet':[.5],'raise':[],'max_raises':0} for x in ['flop','turn','river']}}
         if len(board)<5:cfg['runout_deck']=['4h','6s','8c']
@@ -33,7 +37,8 @@ class Request(BaseModel):
 @app.api_route('/',methods=['GET','HEAD'])
 @app.get('/analyzer.html')
 def analyzer():
-    return HTMLResponse((ROOT/'analyzer.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store'})
+    html=(ROOT/'analyzer.html').read_text(encoding='utf-8').replace('IBIZA GTO LAB · 0.6','IBIZA GTO LAB · 0.7').replace('<nav class="nav">','<nav class="nav"><a href="/preflop">Solver preflop</a>')
+    return HTMLResponse(html,headers={'Cache-Control':'no-store'})
 @app.get('/index.html')
 def index():
     html=(ROOT/'index.html').read_text(encoding='utf-8')
@@ -74,7 +79,7 @@ def notes():
     html=html.replace('renderSaved();renderNotes();','renderSaved();renderNotes();if(new URLSearchParams(location.search).get("tab")==="players")$("showNotes").click();')
     return HTMLResponse(html,headers={'Cache-Control':'no-store'})
 @app.get('/api/health')
-def health():return {'status':'ok','version':'0.5.0','algorithms':['cfr','cfr+'],'selftests':checks}
+def health():return {'status':'ok','version':'0.7.0','algorithms':['cfr','cfr+'],'selftests':checks}
 @app.post('/api/solve')
 def calculate(req:Request):
     try:
@@ -83,3 +88,17 @@ def calculate(req:Request):
         try:return solve(req.config,req.iterations,req.algorithm)
         finally:lock.release()
     except (ValueError,TypeError,KeyError,OverflowError,AttributeError) as e:raise HTTPException(422,str(e)) from e
+
+class PreflopRequest(BaseModel):
+    stack_bb:float=Field(ge=1,le=30)
+    ante_bb:float=Field(default=0,ge=0,le=3)
+    iterations:int=Field(default=400,ge=10,le=1000)
+@app.get('/preflop')
+def preflop_page():
+    return HTMLResponse((ROOT/'preflop.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store'})
+@app.post('/api/preflop')
+def preflop_calculate(req:PreflopRequest):
+    if not lock.acquire(blocking=False):raise HTTPException(429,'Solver ocupado')
+    try:return solve_preflop(req.stack_bb,req.ante_bb,req.iterations)
+    except ValueError as e:raise HTTPException(422,str(e)) from e
+    finally:lock.release()
